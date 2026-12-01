@@ -89,12 +89,23 @@ class EstimationManager:
                 )
 
         # Merge observation collections
+        log.debug(
+            f"Merging observation collections of {len(observation_collections)}"
+            " types of observations"
+        )
         observations = tobs.merge_observation_collections(
             observation_collections
         )
 
         # Remove empty observation subsets
+        __sets_before_filtering = len(
+            observations.get_single_observation_sets()
+        )
         observations.remove_empty_observation_sets()
+        __sets_after_filtering = len(observations.get_single_observation_sets())
+        log.debug(
+            f"Removed empty observation sets: {__sets_before_filtering} to {__sets_after_filtering}"
+        )
 
         # Update time boundaries of the estimation
         self.__time_boundaries = observations.time_bounds_time_object

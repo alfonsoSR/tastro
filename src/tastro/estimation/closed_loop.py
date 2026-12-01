@@ -184,13 +184,16 @@ class ClosedLoopSettingsGenerator(
         # Compress observations if requested
         if self.config.estimation.observations.closed_loop.compression.present:
 
-            log.debug("Compressing closed-loop observations")
-
-            compression_ratio = int(
+            __desired_time = (
                 self.config.estimation.observations.closed_loop.compression.integration_time.to_float()
-                / self.local.ancillary.integration_time.to_float()
+            )
+            __original_time = self.local.ancillary.integration_time.to_float()
+            log.debug(
+                "Compressing closed-loop observations: "
+                f"{__original_time:.0f} s to {__desired_time:.0f} s"
             )
 
+            compression_ratio = int(__desired_time / __original_time)
             observation_collection = tobs.create_compressed_doppler_collection(
                 original_observation_collection=observation_collection,
                 compression_ratio=compression_ratio,
@@ -199,7 +202,7 @@ class ClosedLoopSettingsGenerator(
         # Split observation subset into scans
         splitter_time = tobsp.observation_set_splitter(
             splitter_type=tobsp.ObservationSetSplitterType.time_span_splitter,
-            splitter_value=ttime.Time(2.0 * 60.0),
+            splitter_value=ttime.Time(5.0 * 60.0),
             min_number_observations=4,
         )
         observation_collection.split_observation_sets(splitter_time)
