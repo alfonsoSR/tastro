@@ -81,6 +81,11 @@ def _value_cell(value: float, error: float | None, signed: bool) -> str:
     return cell
 
 
+def _formal_error_cell(error: float) -> str:
+
+    return f"{error:.6e}"
+
+
 def _relative_cell(difference: float, reference: float) -> str:
 
     if reference == 0.0:
@@ -132,41 +137,72 @@ def format_comparison_table(
 ) -> str:
     """Table with reference values and differences of each analysis"""
 
+    # Define content of header
     header = [NAME_HEADER] + reference.labels
 
-    reference_row = [reference.name] + [
-        _value_cell(value, error if formal_errors else None, False)
-        for value, error in zip(reference.values, reference.formal_errors)
-    ]
+    # Define content of row with parameters of reference configuration
+    reference_rows: list[list[str]] = []
+    reference_rows.append(
+        [reference.name]
+        + [_value_cell(value, None, False) for value in reference.values]
+    )
 
-    difference_rows: list[list[str]] = []
+    if formal_errors:
+        reference_rows.append(
+            [""]
+            + [_formal_error_cell(error) for error in reference.formal_errors]
+        )
+
+    # Define content of rows for target configurations
+    target_rows: list[list[str]] = []
     for entry in entries:
-        differences = entry.values - reference.values
-        difference_rows.append(
+
+        # Add parameter values for current configuration
+        target_rows.append(
             [entry.name]
             + [
-                _value_cell(diff, error if formal_errors else None, True)
-                for diff, error in zip(differences, entry.formal_errors)
+                _value_cell(value, None, True)
+                for value in entry.values
+                # for value, error in zip(entry.values, entry.formal_errors)
             ]
         )
+
+        # Add formal errors if requested
+        if formal_errors:
+            target_rows.append(
+                [""]
+                + [_formal_error_cell(error) for error in entry.formal_errors]
+            )
+
+        # Add relative differences with respect to reference configuration
         if relative_error:
-            difference_rows.append(
+            differences = entry.values - reference.values
+            target_rows.append(
                 [""]
                 + [
-                    _relative_cell(diff, ref)
-                    for diff, ref in zip(differences, reference.values)
+                    _relative_cell(difference, ref)
+                    for difference, ref in zip(differences, reference.values)
                 ]
             )
 
-    widths = _column_widths([header, reference_row] + difference_rows)
+    widths = _column_widths([header] + reference_rows + target_rows)
+
+    # Define headers for reference and target configurations
+    reference_header = "Reference: Parameter value"
+    target_header = "Targets: Parameter value"
+    if formal_errors:
+        reference_header += ", formal error"
+        target_header += ", formal error"
+    if relative_error:
+        target_header += ", rdiff wrt reference"
 
     return "\n".join(
         [
             _render([header], widths),
-            "Reference values",
-            _render([reference_row], widths),
-            "Difference with respect to reference",
-            _render(difference_rows, widths),
+            reference_header,
+            _render(reference_rows, widths),
+            target_header,
+            _render(target_rows, widths),
         ]
     )
 
