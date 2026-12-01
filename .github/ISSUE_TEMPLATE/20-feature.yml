@@ -1,0 +1,39 @@
+name: Features & Enhancements
+description: Bumps minor version
+title: "[F&E]: "
+labels: "type: feature"
+
+body:
+  - type: textarea
+    attributes:
+      label: Description
+      placeholder: Your text here
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: tastro version
+      description: Which version of tastro are you using?
+      placeholder: x.y.z
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Configuration version
+      description: Which configuration file version are you using?
+      placeholder: x.y.z
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Internal resources version
+      description: Which version of the `.tastro.toml` file are you using?
+      placeholder: x.y.z
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Suggestions for implementation
+      placeholder: Your text here
+    validations:
+      required: false
