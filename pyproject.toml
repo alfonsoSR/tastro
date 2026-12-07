@@ -13,22 +13,17 @@ dynamic = [
 ]
 description = ""
 authors = [
-    { name = "Alfonso Sánchez Rodríguez", email = "a.sanchezrodriguez@student.tudelft.nl" }
+    { name = "Alfonso Sánchez Rodríguez", email = "A.SanchezRodriguez@tudelft.nl" }
 ]
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
+    "nastro @ git+https://github.com/alfonsoSR/nastro.git@develop"
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest",
-    "sphinx",
-    "numpydoc",
-    "sphinx_design",
-    "pydata-sphinx-theme",
-    "sphinx-favicon",
-    "sphinx-autoapi",
-    "sphinx-design"
+    "mypy"
 ]
 
 [tool.setuptools.packages.find]
