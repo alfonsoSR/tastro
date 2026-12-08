@@ -1,6 +1,6 @@
 Metadata:
   # Version of the configuration file
-  version: 1.1.0
+  version: 1.2.0
 
 Time:
 
@@ -374,6 +374,44 @@ Propagation:
             present: <bool>
 
 Estimation:
+
+  # Configuration of the estimation algorithm
+  estimator:
+
+    # Settings to check the convergence of the estimation
+    convergence_checker:
+      # Maximim number of iterations
+      maximum_iterations: <int>
+      # A residual change below this value will conclude the estimation
+      minimum_residual_change: <float>
+      # A residual under this value will conclude the estimation
+      minimum_residual: <float>
+      # After this number of iterations without improvement, the estimation ends
+      number_of_iterations_without_improvement: <int>
+
+    # Settings related to the runtime behavior of the estimation
+    estimation_settings:
+      # Whether to reintegrate equations of motion at start of estimation
+      reintegrate_equations_on_first_iteration: <bool>
+      # Whether to reintegrate the variational equations during the estimation
+      reintegrate_variational_equations: <bool>
+      # Whether to save the design matrix in the estimation output
+      save_design_matrix: <bool>
+      # Whether to log to stdout during the estimation
+      print_output_to_terminal: <bool>
+      # Whether to save the residuals and estimated parameters at each iteration
+      save_residuals_and_parameters_per_iteration: <bool>
+      # Whether the save the estimated trajectory at each iteration
+      save_state_history_per_iteration: <bool>
+      # A warning will be raised for condition numbers above this value
+      limit_condition_number_for_warning: <float>
+      # Whether to show a condition number warning at each iteration or just the first one
+      condition_number_warning_each_iteration: <bool>
+      # Whether to save the state transition and sensitivity matrix at each iteration
+      save_variational_results_per_iteration: <bool>
+
+    # Whether to integrate equations of motion when creating the Estimator
+    integrate_on_estimator_creation: <bool>
 
   light_propagation:
 
