@@ -353,6 +353,44 @@ class EstimationManager:
         log.info("Created parameter set")
         return parameter_set
 
+    def estimation_input(
+        self, observation_collection: "tobs.ObservationCollection"
+    ) -> "testa.EstimationInput":
+
+        # Get configuration of estimator
+        estimator_config = self.config.estimation.estimator
+        convergence_checker_config = estimator_config.convergence_checker
+        settings_config = estimator_config.estimation_settings
+
+        # Define convergence checker from configuration
+        convergence_checker = testa.estimation_convergence_checker(
+            convergence_checker_config.maximum_iterations,
+            convergence_checker_config.minimum_residual_change,
+            convergence_checker_config.minimum_residual,
+            convergence_checker_config.number_of_iterations_without_improvement,
+        )
+
+        # Initialize estimation input from configuration
+        estimation_input = testa.EstimationInput(
+            observations_and_times=observation_collection,
+            convergence_checker=convergence_checker,
+        )
+
+        # Update estimation input with estimation settings
+        estimation_input.define_estimation_settings(
+            settings_config.reintegrate_equations_on_first_iteration,
+            settings_config.reintegrate_variational_equations,
+            settings_config.save_design_matrix,
+            settings_config.print_output_to_terminal,
+            settings_config.save_residuals_and_parameters_per_iteration,
+            settings_config.save_state_history_per_iteration,
+            settings_config.limit_condition_number_for_warning,
+            settings_config.condition_number_warning_each_iteration,
+            settings_config.save_variational_results_per_iteration,
+        )
+
+        return estimation_input
+
     def prefit_based_filtering_and_weighting(
         self, collection: tobs.ObservationCollection
     ) -> None:
@@ -448,6 +486,9 @@ def perform_estimation(
         observations=observations,
     )
 
+    # Define estimation input
+    estimation_input = estimation_manager.estimation_input(observations)
+
     # # Define parameters to estimate
     # parameter_settings = tpars.initial_states(
     #     propagator_settings=propagator,
@@ -467,20 +508,7 @@ def perform_estimation(
         estimated_parameters=parameters_to_estimate,
         observation_settings=observation_models,
         propagator_settings=propagator,
-    )
-
-    # Define input for the estimator
-    estimation_input = testa.EstimationInput(
-        observations_and_times=observations,
-        convergence_checker=testa.estimation_convergence_checker(
-            maximum_iterations=5,
-            minimum_residual_change=0.001,
-            number_of_iterations_without_improvement=2,
-        ),
-    )
-    estimation_input.define_estimation_settings(
-        reintegrate_equations_on_first_iteration=True,
-        save_state_history_per_iteration=True,
+        integrate_on_creation=config.estimation.estimator.integrate_on_estimator_creation,
     )
 
     # Perform the estimation
