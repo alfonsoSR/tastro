@@ -278,7 +278,7 @@ class ObservationModelSettingsGenerator[
 
                     light_time_corrections.append(
                         tlight.ionex_ionospheric_light_time_correction(
-                            body_with_ionosphere_name="",
+                            body_with_ionosphere_name="Earth",
                             ionosphere_height=450.0e3,
                             first_order_delay_coefficient=40.3,
                         )
