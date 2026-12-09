@@ -1,6 +1,6 @@
 Metadata:
   # Version of the configuration file
-  version: 1.2.0
+  version: 1.3.0
 
 Time:
 
@@ -95,12 +95,24 @@ Environment:
 
         # Whether the body has a radiation source interface
         present: <bool>
-        # Radiation source model: null, direct_constant, albedo
+        # Radiation source model: null, direct_isotropic, albedo, mars_lemoine_1992
         model: <null/str>
         # Direct radiation settings
         direct_setup:
           # Luminosity: value or null
           luminosity: <null/float>
+        # Settings for Lemoine 1992 model for Mars
+        lemoine_mars_setup:
+          # Whether to consider contribution from albedo
+          consider_albedo: <bool>
+          # Whether to consider contribution from thermal emission
+          consider_thermal_emission: <bool>
+          # Solar longitude
+          solar_longitude: <float>
+          # Number of panels per ring (Discretization of martian surface)
+          number_of_panels_per_ring: <list[float]>
+          # Occulting bodies to consider
+          occulting_bodies: <list[str]>
 
       Climate:
 
