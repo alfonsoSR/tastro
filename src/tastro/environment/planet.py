@@ -331,6 +331,51 @@ class PlanetSettings(SettingsGenerator[PlanetSetup]):
                     number_of_panels_per_ring=[6, 12],
                 )
 
+            case "mars_lemoine_1992":
+
+                log.debug("Martian albedo and IR emission from Lemoine 1992")
+
+                # Verify that the body is Mars
+                if self.name != "Mars":
+                    raise NotImplementedError(
+                        f"Lemoine radiation model not valid for {self.name}"
+                    )
+
+                # Retrieve configuration
+                lemoine_config = self.local.radiation.lemoine_mars_setup
+
+                # Define model for albedo
+                albedo_surface_model = trad.predefined_spherical_harmonic_surface_property_distribution(
+                    predefined_model=trad.albedo_mars_lemoine1992,
+                    solar_longitude=lemoine_config.solar_longitude,
+                )
+                albedo_radiosity_model = trad.variable_albedo_surface_radiosity(
+                    albedo_distribution_settings=albedo_surface_model,
+                    original_source_name="Sun",
+                )
+
+                # Define model for infra-red radiation
+                emissivity_distribution_model = trad.predefined_spherical_harmonic_surface_property_distribution(
+                    predefined_model=trad.emissivity_mars_lemoine1992,
+                    solar_longitude=lemoine_config.solar_longitude,
+                )
+                thermal_radiosity_model = trad.thermal_emission_blackbody_variable_emissivity(
+                    emissivity_distribution_model=emissivity_distribution_model,
+                    original_source_name="Sun",
+                )
+
+                # Combine models into extended radiation source model
+                return trad.panelled_extended_radiation_source(
+                    panel_radiosity_settings=[
+                        albedo_radiosity_model,
+                        thermal_radiosity_model,
+                    ],
+                    number_of_panels_per_ring=lemoine_config.number_of_panels_per_ring,
+                    original_source_occulting_bodies={
+                        "Sun": lemoine_config.occulting_bodies
+                    },
+                )
+
                 # moon_surface_radiosity_models = [
                 #             radiation_pressure.thermal_emission_angle_based_radiosity(
                 #                 95.0, 385.0, 0.95, "Sun"
