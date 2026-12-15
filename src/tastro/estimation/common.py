@@ -60,6 +60,11 @@ class ObservationModelSettingsGenerator[
 
         filter_setup = self.local_observation_config.filters
         absolute_filters: list[tobsp.ObservationFilterBase] = []
+
+        # Return empty list if filtering not requested
+        if not filter_setup.present:
+            return absolute_filters
+
         for absolute_setup in filter_setup.absolute_value:
 
             if absolute_setup.station not in (station, "all"):
@@ -82,6 +87,11 @@ class ObservationModelSettingsGenerator[
 
         filter_setup = self.local_observation_config.filters
         epoch_filters: list[tobsp.ObservationFilterBase] = []
+
+        # Return empty list if filtering not requested
+        if not filter_setup.present:
+            return epoch_filters
+
         for epochs_setup in filter_setup.between_epochs:
 
             if epochs_setup.station not in (station, "all"):
