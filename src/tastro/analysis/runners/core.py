@@ -1,16 +1,23 @@
 from pathlib import Path
 from ...config import CaseSetup
 from tudatpy.data_input.environment_data import spice
-from ...environment import system_of_bodies_from_config
+from tudatpy.estimation import (
+    estimation_analysis as testa,
+    observations as tobs,
+)
+from tudatpy.estimation.observations_setup import (
+    observations_simulation_settings as tosim,
+)
+from ...environment import EnvironmentGenerator
+from ... import estimation
 from ...propagation import (
     translational_propagator_settings_from_config,
     propagate_translational_dynamics,
 )
-from ...estimation import perform_estimation, perform_prefit_analysis
 from ...logging import log, log_to_file
 from typing import Callable
 import multiprocessing as mp
-from ...io import EstimationResults, load_kernel_list
+from ...io import EstimationResults, load_kernel_list, PrefitResults
 
 
 class ExecutionManager:
@@ -63,8 +70,14 @@ def propagation_from_source_directory(source_dir: Path) -> None:
         # # Load contents of metakernel
         # spice.load_kernel(str(metak_path))
 
-        # Define system of bodies and propagation settings
-        system_of_bodies = system_of_bodies_from_config(config=config)
+        # Create system of bodies
+        __environment_generator = EnvironmentGenerator(config)
+        system_of_bodies = __environment_generator.generate_system_of_bodies()
+        system_of_bodies = __environment_generator.update_system_of_bodies(
+            system_of_bodies
+        )
+
+        # Define propagator settings
         propagator_settings = translational_propagator_settings_from_config(
             config=config,
             bodies=system_of_bodies,
@@ -113,21 +126,67 @@ def estimation_from_source_directory(source_dir: Path) -> None:
         # # Load contents of metakernel
         # spice.load_kernel(str(metak_path))
 
-        # Define system of bodies and propagation settings
-        system_of_bodies = system_of_bodies_from_config(config=config)
+        # Create system of bodies
+        __environment_generator = EnvironmentGenerator(config)
+        system_of_bodies = __environment_generator.generate_system_of_bodies()
+        system_of_bodies = __environment_generator.update_system_of_bodies(
+            system_of_bodies
+        )
+
+        # Define propagator settings
         propagator_settings = translational_propagator_settings_from_config(
             config=config,
             bodies=system_of_bodies,
         )
 
-        # Perform estimation analysis
-        estimation_results = perform_estimation(
+        # Create estimation manager
+        estimation_manager = estimation.EstimationManager(config)
+
+        # Create and filter observation collection
+        observations = estimation_manager.observation_collection(
             bodies=system_of_bodies,
-            propagator=propagator_settings,
-            config=config,
+        )
+        observations = estimation_manager.apply_residual_based_filtering(
+            collection=observations
         )
 
-        # Save output to file
+        # Define observation models
+        observation_models = estimation_manager.observation_models(observations)
+
+        # Define parameters to estimate
+        parameters_to_estimate = estimation_manager.parameters_to_estimate(
+            propagator=propagator_settings,
+            bodies=system_of_bodies,
+            observations=observations,
+        )
+
+        # Define input for estimation
+        estimation_input = estimation_manager.estimation_input(observations)
+
+        # Initialize estimator
+        log.info("Initializing estimator")
+        estimator = testa.Estimator(
+            bodies=system_of_bodies,
+            estimated_parameters=parameters_to_estimate,
+            observation_settings=observation_models,
+            propagator_settings=propagator_settings,
+            integrate_on_creation=config.estimation.estimator.integrate_on_estimator_creation,
+        )
+
+        # Perform the estimation
+        log.info("Performing estimation")
+        estimation_output = estimator.perform_estimation(estimation_input)
+
+        # Save output of estimation
+        log.info("Saving estimation results")
+        estimation_results = (
+            EstimationResults.from_estimator_output_and_observations(
+                estimator=estimator,
+                estimation_output=estimation_output,
+                observations=observations,
+                config=config,
+            )
+        )
         estimation_results.save_to_file(source_dir / "estimation.pkl")
 
     finally:
@@ -164,14 +223,42 @@ def prefit_analysis_from_source_directory(source_dir: Path) -> None:
             log.warning(f"Forcing {vehicle_name} to have ephemerides")
             vehicle_config.ephemerides.present = True
 
-        # Create system of bodies and estimation manager
-        bodies = system_of_bodies_from_config(config)
+        # Create system of bodies
+        __environment_generator = EnvironmentGenerator(config)
+        system_of_bodies = __environment_generator.generate_system_of_bodies()
+        system_of_bodies = __environment_generator.update_system_of_bodies(
+            system_of_bodies
+        )
+
+        # Create estimation manager
+        estimation_manager = estimation.EstimationManager(config)
+
+        # Create observation collection
+        observations = estimation_manager.observation_collection(
+            system_of_bodies
+        )
+
+        # Define observation models
+        observation_models = estimation_manager.observation_models(observations)
+
+        # Simulate observations
+        log.info("Simulating observations")
+        observation_simulator = tosim.create_observation_simulators(
+            observation_settings=observation_models,
+            bodies=system_of_bodies,
+        )
 
         # Calculate pre-fit residuals
-        prefit_results = perform_prefit_analysis(bodies, config)
+        log.info("Calculating pre-fit residuals")
+        tobs.compute_residuals_and_dependent_variables(
+            observation_collection=observations,
+            observation_simulators=observation_simulator,
+            bodies=system_of_bodies,
+        )
 
         # Save output to file
         log.info(f"Saving results of pre-fit analysis")
+        prefit_results = PrefitResults.from_observation_collection(observations)
         prefit_results.save_to_file(source_dir / "prefit_results.pkl")
 
     finally:
