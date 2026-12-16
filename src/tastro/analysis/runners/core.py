@@ -1,18 +1,23 @@
 from pathlib import Path
 from ...config import CaseSetup
 from tudatpy.data_input.environment_data import spice
-from tudatpy.estimation import estimation_analysis as testa
+from tudatpy.estimation import (
+    estimation_analysis as testa,
+    observations as tobs,
+)
+from tudatpy.estimation.observations_setup import (
+    observations_simulation_settings as tosim,
+)
 from ...environment import EnvironmentGenerator
 from ... import estimation
 from ...propagation import (
     translational_propagator_settings_from_config,
     propagate_translational_dynamics,
 )
-from ...estimation import perform_prefit_analysis
 from ...logging import log, log_to_file
 from typing import Callable
 import multiprocessing as mp
-from ...io import EstimationResults, load_kernel_list
+from ...io import EstimationResults, load_kernel_list, PrefitResults
 
 
 class ExecutionManager:
@@ -225,11 +230,35 @@ def prefit_analysis_from_source_directory(source_dir: Path) -> None:
             system_of_bodies
         )
 
+        # Create estimation manager
+        estimation_manager = estimation.EstimationManager(config)
+
+        # Create observation collection
+        observations = estimation_manager.observation_collection(
+            system_of_bodies
+        )
+
+        # Define observation models
+        observation_models = estimation_manager.observation_models(observations)
+
+        # Simulate observations
+        log.info("Simulating observations")
+        observation_simulator = tosim.create_observation_simulators(
+            observation_settings=observation_models,
+            bodies=system_of_bodies,
+        )
+
         # Calculate pre-fit residuals
-        prefit_results = perform_prefit_analysis(system_of_bodies, config)
+        log.info("Calculating pre-fit residuals")
+        tobs.compute_residuals_and_dependent_variables(
+            observation_collection=observations,
+            observation_simulators=observation_simulator,
+            bodies=system_of_bodies,
+        )
 
         # Save output to file
         log.info(f"Saving results of pre-fit analysis")
+        prefit_results = PrefitResults.from_observation_collection(observations)
         prefit_results.save_to_file(source_dir / "prefit_results.pkl")
 
     finally:
