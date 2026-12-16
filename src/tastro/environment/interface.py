@@ -128,40 +128,8 @@ class EnvironmentGenerator:
             # Assign uplink interpolator to station
             station.set_transmitting_frequency_calculator(uplink_interpolator)
 
-        # Backwards compatibility check
-        elif self.config.estimation.observation_models.closed_loop.present:
-
-            try:
-
-                print(self.config.estimation.observations.closed_loop.uplink)
-
-                # Display information
-                log.debug(f"Loading uplink information [DEPRECATED]")
-
-                # Define uplink frequency calculator
-                uplink = self.config.estimation.observations.closed_loop.uplink[
-                    station_name
-                ]
-                uplink_interpolator = tenv.PiecewiseLinearFrequencyInterpolator(
-                    start_times=uplink.start,
-                    end_times=uplink.end,
-                    ramp_rates=np.zeros(len(uplink.ref_freq)).tolist(),
-                    start_frequency=uplink.ref_freq,
-                )
-
-                # Assign uplink interpolator to station
-                station.set_transmitting_frequency_calculator(
-                    uplink_interpolator
-                )
-
-            except SystemExit:
-                log.warning(
-                    f"Bad handling of missing uplink settings: {station_name}"
-                )
-
-        # No uplink frequency
         else:
-            pass
+            log.debug(f"Uplink information not set for {station_name}")
 
         return bodies
 
