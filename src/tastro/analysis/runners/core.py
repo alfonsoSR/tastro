@@ -1,12 +1,14 @@
 from pathlib import Path
 from ...config import CaseSetup
 from tudatpy.data_input.environment_data import spice
+from tudatpy.estimation import estimation_analysis as testa
 from ...environment import EnvironmentGenerator
+from ... import estimation
 from ...propagation import (
     translational_propagator_settings_from_config,
     propagate_translational_dynamics,
 )
-from ...estimation import perform_estimation, perform_prefit_analysis
+from ...estimation import perform_prefit_analysis
 from ...logging import log, log_to_file
 from typing import Callable
 import multiprocessing as mp
@@ -132,14 +134,54 @@ def estimation_from_source_directory(source_dir: Path) -> None:
             bodies=system_of_bodies,
         )
 
-        # Perform estimation analysis
-        estimation_results = perform_estimation(
+        # Create estimation manager
+        estimation_manager = estimation.EstimationManager(config)
+
+        # Create and filter observation collection
+        observations = estimation_manager.observation_collection(
             bodies=system_of_bodies,
-            propagator=propagator_settings,
-            config=config,
+        )
+        observations = estimation_manager.apply_residual_based_filtering(
+            collection=observations
         )
 
-        # Save output to file
+        # Define observation models
+        observation_models = estimation_manager.observation_models(observations)
+
+        # Define parameters to estimate
+        parameters_to_estimate = estimation_manager.parameters_to_estimate(
+            propagator=propagator_settings,
+            bodies=system_of_bodies,
+            observations=observations,
+        )
+
+        # Define input for estimation
+        estimation_input = estimation_manager.estimation_input(observations)
+
+        # Initialize estimator
+        log.info("Initializing estimator")
+        estimator = testa.Estimator(
+            bodies=system_of_bodies,
+            estimated_parameters=parameters_to_estimate,
+            observation_settings=observation_models,
+            propagator_settings=propagator_settings,
+            integrate_on_creation=config.estimation.estimator.integrate_on_estimator_creation,
+        )
+
+        # Perform the estimation
+        log.info("Performing estimation")
+        estimation_output = estimator.perform_estimation(estimation_input)
+
+        # Save output of estimation
+        log.info("Saving estimation results")
+        estimation_results = (
+            EstimationResults.from_estimator_output_and_observations(
+                estimator=estimator,
+                estimation_output=estimation_output,
+                observations=observations,
+                config=config,
+            )
+        )
         estimation_results.save_to_file(source_dir / "estimation.pkl")
 
     finally:

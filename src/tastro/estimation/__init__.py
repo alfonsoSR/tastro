@@ -10,7 +10,6 @@
 # )
 from .interface import (
     EstimationManager,
-    perform_estimation,
     perform_prefit_analysis,
 )
 
@@ -26,7 +25,6 @@ __all__ = [
     # "light_time_convergence_settings_from_config",
     # "closed_loop_observation_model_from_config",
     "EstimationManager",
-    "perform_estimation",
     "perform_prefit_analysis",
     # "CartesianSettingsGenerator",
     # "ClosedLoopSettingsGenerator",
