@@ -384,20 +384,6 @@ class EnvironmentGenerator:
         return bodies
 
 
-def system_of_bodies_from_config(config: "CaseSetup") -> "tenv.SystemOfBodies":
-
-    # Initialize generator
-    generator = EnvironmentGenerator(config)
-
-    # Create system of bodies
-    bodies = generator.generate_system_of_bodies()
-
-    # Update system of bodies
-    bodies = generator.update_system_of_bodies(bodies)
-
-    return bodies
-
-
 #     # Initialize empty environment settings
 #     environment_settings = tenvs.BodyListSettings(
 #         frame_origin=config.environment.general.global_frame_origin,

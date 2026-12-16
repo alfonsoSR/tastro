@@ -1,7 +1,7 @@
 from pathlib import Path
 from ...config import CaseSetup
 from tudatpy.data_input.environment_data import spice
-from ...environment import system_of_bodies_from_config
+from ...environment import EnvironmentGenerator
 from ...propagation import (
     translational_propagator_settings_from_config,
     propagate_translational_dynamics,
@@ -63,8 +63,14 @@ def propagation_from_source_directory(source_dir: Path) -> None:
         # # Load contents of metakernel
         # spice.load_kernel(str(metak_path))
 
-        # Define system of bodies and propagation settings
-        system_of_bodies = system_of_bodies_from_config(config=config)
+        # Create system of bodies
+        __environment_generator = EnvironmentGenerator(config)
+        system_of_bodies = __environment_generator.generate_system_of_bodies()
+        system_of_bodies = __environment_generator.update_system_of_bodies(
+            system_of_bodies
+        )
+
+        # Define propagator settings
         propagator_settings = translational_propagator_settings_from_config(
             config=config,
             bodies=system_of_bodies,
@@ -113,8 +119,14 @@ def estimation_from_source_directory(source_dir: Path) -> None:
         # # Load contents of metakernel
         # spice.load_kernel(str(metak_path))
 
-        # Define system of bodies and propagation settings
-        system_of_bodies = system_of_bodies_from_config(config=config)
+        # Create system of bodies
+        __environment_generator = EnvironmentGenerator(config)
+        system_of_bodies = __environment_generator.generate_system_of_bodies()
+        system_of_bodies = __environment_generator.update_system_of_bodies(
+            system_of_bodies
+        )
+
+        # Define propagator settings
         propagator_settings = translational_propagator_settings_from_config(
             config=config,
             bodies=system_of_bodies,
@@ -164,11 +176,15 @@ def prefit_analysis_from_source_directory(source_dir: Path) -> None:
             log.warning(f"Forcing {vehicle_name} to have ephemerides")
             vehicle_config.ephemerides.present = True
 
-        # Create system of bodies and estimation manager
-        bodies = system_of_bodies_from_config(config)
+        # Create system of bodies
+        __environment_generator = EnvironmentGenerator(config)
+        system_of_bodies = __environment_generator.generate_system_of_bodies()
+        system_of_bodies = __environment_generator.update_system_of_bodies(
+            system_of_bodies
+        )
 
         # Calculate pre-fit residuals
-        prefit_results = perform_prefit_analysis(bodies, config)
+        prefit_results = perform_prefit_analysis(system_of_bodies, config)
 
         # Save output to file
         log.info(f"Saving results of pre-fit analysis")

@@ -178,7 +178,9 @@ def runner_single(source_dir: Path, propagate: bool, estimate: bool) -> None:
         spice.load_kernel(str(metakernel_path))
 
         # Create system of bodies from configuration
-        bodies = nenv.system_of_bodies_from_config(config)
+        __environment_generator = nenv.EnvironmentGenerator(config)
+        bodies = __environment_generator.generate_system_of_bodies()
+        bodies = __environment_generator.update_system_of_bodies(bodies)
 
         # Define propagator settings
         propagator = nprop.translational_propagator_settings_from_config(

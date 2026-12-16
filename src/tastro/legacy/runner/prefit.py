@@ -2,7 +2,7 @@ from ..core import AnalysisManagerBase
 from ...cli.parsers.core import CommandLineInput
 from ...io import PrefitResults
 from ...config import CaseSetup
-from ...environment import system_of_bodies_from_config
+from ...environment import EnvironmentGenerator
 from ...estimation import EstimationManager
 from tudatpy.estimation.observations_setup import (
     observations_simulation_settings as tosim,
@@ -56,7 +56,9 @@ class PrefitManager(AnalysisManagerBase[CommandLineInput]):
                 vehicle_config.ephemerides.present = True
 
             # Create system of bodies and estimation manager
-            bodies = system_of_bodies_from_config(config)
+            __environment_generator = EnvironmentGenerator(config)
+            bodies = __environment_generator.generate_system_of_bodies()
+            bodies = __environment_generator.update_system_of_bodies(bodies)
             estimation_manager = EstimationManager(config)
 
             # Load observations and create observation models
