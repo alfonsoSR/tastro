@@ -4,9 +4,11 @@ import numpy as np
 from typing import TYPE_CHECKING
 from tudatpy.astro import time_representation as ttime
 from ....logging import log
-from .ifms_parser import IFMSLoader
+from .ifms_parser import (
+    IFMSLoader,
+    get_station_name_from_ifms_id,
+)
 from .odf_parser import ODFLoader
-from .... import utils
 from tudatpy import data as tdata
 
 if TYPE_CHECKING:
@@ -47,7 +49,7 @@ def load_closed_loop_doppler_observations_from_config(
         observations = loader.load_raw_observations()
 
         # Identify station and update container
-        station = utils.identify_station_from_id(loader.station_id)
+        station = get_station_name_from_ifms_id(loader.station_id)
         if station not in observations_per_station:
             observations_per_station[station] = observations
         else:
