@@ -3,27 +3,6 @@ from tudatpy.dynamics.environment_setup import ground_station as tgss
 from .logging import log
 
 
-def identify_station_from_id(station_id: int) -> str:
-
-    match station_id:
-        case 32:
-            station_name = "NWNORCIA"
-        case 62:
-            station_name = "CEBREROS"
-        case 63:
-            station_name = "DSS63"
-        case 84:
-            station_name = "MALARGUE"
-        case 14:
-            station_name = "DSS-14"
-        case 65:
-            station_name = "DSS65"
-        case _:
-            raise ValueError(f"Invalid station ID: {station_id}")
-
-    return station_name
-
-
 def get_id_from_station_name(station_name: str) -> int:
 
     upper_name = station_name.upper()
