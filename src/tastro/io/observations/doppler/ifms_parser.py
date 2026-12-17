@@ -1,8 +1,4 @@
 from pathlib import Path
-from ....logging import log
-import traceback
-from tudatpy import data as tdata
-from tudatpy.astro import time_representation as ttime
 
 
 def get_raw_metadata_from_ifms_file_name(ifms_file: Path) -> dict[str, str]:
@@ -60,39 +56,3 @@ def get_frequency_bands_from_ifms_observable_type(
             )
 
     return frequency_bands
-
-
-class IFMSLoader:
-
-    def __init__(self, ifms_file: Path) -> None:
-
-        # Ensure IFMS file exists
-        if not ifms_file.exists():
-            log.fatal(f"Invalid IFMS file: {ifms_file}")
-            log.fatal(traceback.extract_stack()[-2])
-            exit(1)
-
-        # Load raw data map
-        self.data = tdata.read_ifms_file(
-            str(ifms_file), apply_tropospheric_correction=False
-        ).raw_datamap
-
-        # Extract metadata from file name
-        self.metadata = get_raw_metadata_from_ifms_file_name(ifms_file)
-
-        return None
-
-    @property
-    def station_id(self) -> int:
-
-        return int(self.metadata["station_id"])
-
-    def load_raw_observations(self) -> dict[ttime.Time, float]:
-
-        return {
-            ttime.Time(float(epoch)): float(value)
-            for (epoch, value) in zip(
-                self.data["tdb_seconds_since_j2000"],
-                self.data["doppler_averaged_frequency_hz"],
-            )
-        }
