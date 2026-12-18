@@ -86,11 +86,11 @@ class ClosedLoopSettingsGenerator(
         ancillary_settings = self.ancillary_settings()
 
         # Doppler link definitions
-        link_ends_collection = self.link_ends()
+        # link_ends_collection = self.link_ends()
         # link_definitions = self.link_definitions()
 
         # Load raw observation data per station
-        tracking_data_per_station, supplementary_data_per_station = (
+        tracking_collection, supplementary_collection = (
             load_dphase_observations_from_config(self.config)
         )
 
@@ -100,32 +100,83 @@ class ClosedLoopSettingsGenerator(
         # Define observation collection
         log.debug("Processing raw observations")
         observation_collection_contents: list[tobs.SingleObservationSet] = []
-        for station in tracking_data_per_station:
+        for tracking, supplementary in zip(
+            tracking_collection, supplementary_collection
+        ):
 
-            # Get link definition for current station
-            current_link_ends = link_ends_collection[station]
+            # Define link ends from tracking information
+            current_link_ends: dict[tlinks.LinkEndType, tlinks.LinkEndId] = {}
+            for id_components, id_type in tracking.link_ends:
 
-            # Create single observation sets
-            single_observation_sets: list[tobs.SingleObservationSet] = []
-            nobs_raw = 0
-            for tracking, supplementary in zip(
-                tracking_data_per_station[station],
-                supplementary_data_per_station[station],
-            ):
-                # Create single observation set
-                single_observation_sets.append(
-                    tobs.create_single_observation_set(
-                        observable_type=self.observable_type,
-                        link_ends=current_link_ends,
-                        observations=tracking.observations,
-                        observation_times=tracking.epochs,
-                        reference_link_end=tlinks.LinkEndType.receiver,
-                        ancillary_settings=ancillary_settings,
-                    )
+                # Process link components
+                link_body, link_reference = id_components
+                # [PATCH] Open tudatpy issue
+                if "DSS" in link_reference:
+                    link_reference = link_reference.replace("-", "")
+
+                # [PATCH] Open tudatpy issue
+                if "reflector" in id_type:
+                    id_type = id_type.replace("_", "")
+
+                    # Set reference point based on configuration file
+                    link_reference = self.config.environment.vehicles[
+                        link_body
+                    ].systems.reference_point
+
+                # Define link end type from string
+                link_type = getattr(tlinks.LinkEndType, id_type)
+                assert isinstance(link_type, tlinks.LinkEndType)
+
+                # Define link end
+                link_end = tlinks.body_reference_point_link_end_id(
+                    link_body, link_reference
                 )
 
-                # Update total number of raw observations
-                nobs_raw += len(tracking.epochs)
+                # Log information
+                if link_reference == "":
+                    link_reference = "origin"
+                log.debug(f"Link end: {link_reference} on {id_components[0]}")
+
+                # Update link ends
+                current_link_ends[link_type] = link_end
+
+            # Identify receiving station
+            station = current_link_ends[
+                tlinks.LinkEndType.receiver
+            ].station_name
+
+            # Create observation collection from tracking data
+            observation_set = tobs.create_single_observation_set(
+                observable_type=self.observable_type,
+                link_ends=current_link_ends,
+                observations=tracking.observations,
+                observation_times=tracking.epochs,
+                reference_link_end=tlinks.LinkEndType.receiver,
+                ancillary_settings=ancillary_settings,
+            )
+            nobs_raw = len(tracking.epochs)
+
+            # # Create single observation sets
+            # single_observation_sets: list[tobs.SingleObservationSet] = []
+            # nobs_raw = 0
+            # for tracking, supplementary in zip(
+            #     tracking_data_per_station[station],
+            #     supplementary_data_per_station[station],
+            # ):
+            #     # Create single observation set
+            #     single_observation_sets.append(
+            #         tobs.create_single_observation_set(
+            #             observable_type=self.observable_type,
+            #             link_ends=current_link_ends,
+            #             observations=tracking.observations,
+            #             observation_times=tracking.epochs,
+            #             reference_link_end=tlinks.LinkEndType.receiver,
+            #             ancillary_settings=ancillary_settings,
+            #         )
+            #     )
+
+            #     # Update total number of raw observations
+            #     nobs_raw += len(tracking.epochs)
 
             # # Create observation set
             # values = [np.array([x]) for x in station_data.observations]
@@ -151,7 +202,7 @@ class ClosedLoopSettingsGenerator(
             #     splitter_value=10,
             #     min_number_observations=1,
             # )
-            __collection = tobs.ObservationCollection(single_observation_sets)
+            __collection = tobs.ObservationCollection([observation_set])
             # __collection.split_observation_sets(splitter_time)
 
             # Apply absolute value filters
