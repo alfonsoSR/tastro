@@ -1,22 +1,78 @@
-from tastro.config import CaseSetup
-from ..common import RawObservationRecord
-import numpy as np
 from typing import TYPE_CHECKING
-from tudatpy.astro import time_representation as ttime
+from pathlib import Path
+import numpy as np
 from ....logging import log
-from .ifms_parser import (
-    get_station_name_from_ifms_id,
-    get_raw_metadata_from_ifms_file_name,
-    get_frequency_bands_from_ifms_observable_type,
-    get_spacecraft_name_from_ifms_id,
-)
-from tudatpy import data as tdata
-from tudatpy.data_input import tracking_data as tdt
-from tudatpy.dynamics import environment as tenv
 from .... import utils
+from ....config import CaseSetup
+from ..common import RawObservationRecord
+from tudatpy.dynamics import environment as tenv
+from tudatpy.astro import time_representation as ttime
+from tudatpy.data_input import tracking_data as tdt
 
-if TYPE_CHECKING:
-    from ....config import CaseSetup
+
+def get_frequency_band_from_string(band_id: str) -> tenv.FrequencyBands:
+    _band_id = band_id.lower().replace(" ", "").replace("-", "_")
+    frequency_band = getattr(tenv.FrequencyBands, _band_id)
+    if TYPE_CHECKING:
+        assert isinstance(frequency_band, tenv.FrequencyBands)
+    return frequency_band
+
+
+def get_raw_metadata_from_ifms_file_name(ifms_file: Path) -> dict[str, str]:
+
+    # Extract metadata from file name
+    filename_components: dict[str, str] = {
+        "mission_id": ifms_file.stem[0],
+        "station_id": ifms_file.stem[1:3],
+        "data_source_id": ifms_file.stem[3:7],
+        "data_level": ifms_file.stem[7:10],
+        "data_type": ifms_file.stem[11:14],
+        "ref_epoch": ifms_file.stem[15:24],
+        "version": ifms_file.stem[25:],
+    }
+
+    return filename_components
+
+
+def get_station_name_from_ifms_id(station_ifms_id: int) -> str:
+
+    match station_ifms_id:
+        case 32:
+            station_name = "NWNORCIA"
+        case _:
+            raise ValueError(f"Invalid IFMS station ID: {station_ifms_id}")
+
+    return station_name
+
+
+def get_spacecraft_name_from_ifms_id(spacecraft_ifms_id: str) -> str:
+
+    match spacecraft_ifms_id:
+        case "M":
+            spacecraft_name = "MEX"
+        case _:
+            raise ValueError(
+                f"Invalid IFMS spacecraft ID: {spacecraft_ifms_id}"
+            )
+
+    return spacecraft_name
+
+
+def get_frequency_bands_from_ifms_observable_type(
+    observable_ifms_id: str,
+) -> list[str]:
+
+    match observable_ifms_id:
+        case "D2X":
+            frequency_bands = ["X-band", "X-band"]
+        case "D2S":
+            frequency_bands = ["S-band", "S-band"]
+        case _:
+            raise ValueError(
+                f"Invalid IFMS observable type ID: {observable_ifms_id}"
+            )
+
+    return frequency_bands
 
 
 class ClosedLoopDopplerObservationRecord(RawObservationRecord):
@@ -41,6 +97,9 @@ def load_closed_loop_doppler_observations_from_config(
 
     # Initialize container of observations per station
     observations_per_station: dict[str, dict[ttime.Time, float]] = {}
+
+    # Initialize time scale converter
+    time_converter = ttime.default_time_scale_converter()
 
     # Loop over IFMS files
     for ifms in config.estimation.observations.closed_loop.sources.ifms:
@@ -71,19 +130,19 @@ def load_closed_loop_doppler_observations_from_config(
             )
 
         # Extract tracking and supplementary data from current IFMS file
-        current_tracking_data, current_supplementary_data = (
-            tdt.ifms.read_ifms_data(
-                ifms_file_names=[str(ifms)],
-                spacecraft_name=spacecraft_name,
-                ground_station_names=[station_name],
-                earth_name="Earth",
-                apply_tropospheric_correction=False,  # Could toggle based on configuration
-                remove_invalid_lines=True,  # Could toggle based on configuration
-                frequency_bands=frequency_bands,
-                reception_reference_frequency_band=frequency_bands[-1],
-                doppler_reference_frequency=0.0,  # I think it must be 0 always
-            )
+        ifms_contents = tdt.ifms.read_ifms_data(
+            ifms_file_names=[str(ifms)],
+            spacecraft_name=spacecraft_name,
+            ground_station_names=[station_name],
+            earth_name="Earth",
+            apply_tropospheric_correction=False,  # Could toggle based on configuration
+            remove_invalid_lines=True,  # Could toggle based on configuration
+            frequency_bands=frequency_bands,
+            reception_reference_frequency_band=frequency_bands[-1],
+            doppler_reference_frequency=0.0,  # I think it must be 0 always
         )
+        ifms_tracking = ifms_contents[0][0]
+        ifms_supplementary = ifms_contents[1][0]
 
         # Get Earth-fixed position of ground station
         position_source = config.environment.stations[
@@ -94,27 +153,27 @@ def load_closed_loop_doppler_observations_from_config(
         )[:3]
 
         # If epochs are in UTC, transform to TDB
-        current_epochs = current_tracking_data[0].epochs
-        if current_tracking_data[0].time_scale == "UTC":
-            time_converter = ttime.default_time_scale_converter()
-            current_epochs = [
-                time_converter.convert_time_object(
-                    ttime.TimeScales.utc_scale,
-                    ttime.TimeScales.tdb_scale,
-                    epoch,
-                    station_rvec_itrf,
+        match ifms_tracking.time_scale:
+            case "UTC":
+                ifms_epochs_tdb = [
+                    time_converter.convert_time_object(
+                        ttime.TimeScales.utc_scale,
+                        ttime.TimeScales.tdb_scale,
+                        epoch,
+                        station_rvec_itrf,
+                    )
+                    # epoch
+                    for epoch in ifms_tracking.epochs
+                ]
+            case _:
+                raise ValueError(
+                    f"Unexpected time scale when loading observations from IFMS: {ifms.name}"
                 )
-                # epoch
-                for epoch in current_tracking_data[0].epochs
-            ]
 
         # Pack epochs and observations into dictionary
         # Compatibility with previous implementation
-        __observations = [
-            value_array[0]
-            for value_array in current_tracking_data[0].observations
-        ]
-        observations = dict(zip(current_epochs, __observations))
+        ifms_observables = [value[0] for value in ifms_tracking.observations]
+        observations = dict(zip(ifms_epochs_tdb, ifms_observables))
 
         # Identify station and update container
         if station_name not in observations_per_station:
@@ -149,7 +208,6 @@ def load_closed_loop_doppler_observations_from_config(
         # Get TDB time tags
         match odf_tracking.time_scale:
             case "UTC":
-                time_converter = ttime.default_time_scale_converter()
                 epochs_tdb = [
                     time_converter.convert_time_object(
                         ttime.TimeScales.utc_scale,
@@ -178,7 +236,7 @@ def load_closed_loop_doppler_observations_from_config(
 
         # Compute turnaround ratio
         odf_frequency_bands: list[tenv.FrequencyBands] = [
-            utils.get_frequency_band_from_string(band_id)
+            get_frequency_band_from_string(band_id)
             for band_id in odf_tracking.get_ancillary_settings_string_vector()[
                 "frequency bands"
             ]

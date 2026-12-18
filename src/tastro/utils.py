@@ -1,16 +1,6 @@
 import numpy as np
 from tudatpy.dynamics.environment_setup import ground_station as tgss
 from .logging import log
-from tudatpy.dynamics import environment as tenv
-from typing import TYPE_CHECKING
-
-
-def get_frequency_band_from_string(band_id: str) -> tenv.FrequencyBands:
-    _band_id = band_id.lower().replace(" ", "").replace("-", "_")
-    frequency_band = getattr(tenv.FrequencyBands, _band_id)
-    if TYPE_CHECKING:
-        assert isinstance(frequency_band, tenv.FrequencyBands)
-    return frequency_band
 
 
 def get_id_from_station_name(station_name: str) -> int:
