@@ -10,9 +10,10 @@ from .ifms_parser import (
     get_frequency_bands_from_ifms_observable_type,
     get_spacecraft_name_from_ifms_id,
 )
-from .odf_parser import ODFLoader
 from tudatpy import data as tdata
 from tudatpy.data_input import tracking_data as tdt
+from tudatpy.dynamics import environment as tenv
+from .... import utils
 
 if TYPE_CHECKING:
     from ....config import CaseSetup
@@ -84,6 +85,14 @@ def load_closed_loop_doppler_observations_from_config(
             )
         )
 
+        # Get Earth-fixed position of ground station
+        position_source = config.environment.stations[
+            station_name
+        ].coordinates.available_position
+        station_rvec_itrf = utils.get_ground_station_reference_state_itrf(
+            station=station_name, source=position_source
+        )[:3]
+
         # If epochs are in UTC, transform to TDB
         current_epochs = current_tracking_data[0].epochs
         if current_tracking_data[0].time_scale == "UTC":
@@ -93,6 +102,7 @@ def load_closed_loop_doppler_observations_from_config(
                     ttime.TimeScales.utc_scale,
                     ttime.TimeScales.tdb_scale,
                     epoch,
+                    station_rvec_itrf,
                 )
                 # epoch
                 for epoch in current_tracking_data[0].epochs
@@ -118,26 +128,82 @@ def load_closed_loop_doppler_observations_from_config(
         # Display information
         log.debug(f"ODF source: {odf_data.path.name} - {odf_data.station}")
 
-        # Initialize ODF loader and extract observations
-        loader = ODFLoader(
-            source_file=odf_data.path,
-            rx_station=odf_data.station,
-            observable_type="ESTRACK",
+        # Load tracking and supplementary data from ODF file
+        odf_contents = tdt.odf.read_odf_data(
+            odf_file_names=[str(odf_data.path)],
+            spacecraft_name=config.environment.general.spacecraft,
+            earth_name="Earth",
         )
-        observations = loader.load_raw_observations(
-            data_type=tdata.OdfDataType.two_way_doppler,
-            time_range=None,
+        odf_tracking = odf_contents[0][0]
+        odf_supplementary = odf_contents[1][0]
+
+        # Get Earth-fixed position of ground station
+        station_name = odf_data.station
+        position_source = config.environment.stations[
+            station_name
+        ].coordinates.available_position
+        station_rvec_itrf = utils.get_ground_station_reference_state_itrf(
+            station=station_name, source=position_source
+        )[:3]
+
+        # Get TDB time tags
+        match odf_tracking.time_scale:
+            case "UTC":
+                time_converter = ttime.default_time_scale_converter()
+                epochs_tdb = [
+                    time_converter.convert_time_object(
+                        ttime.TimeScales.utc_scale,
+                        ttime.TimeScales.tdb_scale,
+                        epoch,
+                        station_rvec_itrf,
+                    )
+                    for epoch in odf_tracking.epochs
+                ]
+            case _:
+                raise ValueError(
+                    f"Unexpected time scale when loading observations from ODF: {odf_tracking.time_scale}"
+                )
+
+        # Load dphase values
+        dphase_values = np.array(
+            [value[0] for value in odf_tracking.observations]
         )
+
+        # Load reference frequency
+        reference_frequency = np.longdouble(
+            odf_tracking.get_ancillary_settings_double()[
+                "DSN Doppler reference frequency"
+            ]
+        )
+
+        # Compute turnaround ratio
+        odf_frequency_bands: list[tenv.FrequencyBands] = [
+            utils.get_frequency_band_from_string(band_id)
+            for band_id in odf_tracking.get_ancillary_settings_string_vector()[
+                "frequency bands"
+            ]
+        ]
+        turnaround_ratio = np.longdouble(
+            tenv.dsn_default_turnaround_ratios(*odf_frequency_bands)
+        )
+
+        # Compute value of Doppler observable
+        log.warning("Assuming ODF is in ESTRACK format")
+        observables = turnaround_ratio * reference_frequency - dphase_values
+
+        # Pack observations and epochs
+        observations = dict(zip(epochs_tdb, observables))
 
         # Do not update container if no observations were loaded
         if len(observations) == 0:
+            log.debug(f"No data from {station_name} in {odf_data.path.name}")
             continue
 
         # Update container
-        if odf_data.station not in observations_per_station:
-            observations_per_station[odf_data.station] = observations
+        if station_name not in observations_per_station:
+            observations_per_station[station_name] = observations
         else:
-            observations_per_station[odf_data.station].update(observations)
+            observations_per_station[station_name].update(observations)
 
     # Pack observations into data structures and return
     return {
