@@ -1,10 +1,9 @@
 from typing import TYPE_CHECKING
 from pathlib import Path
 import numpy as np
-from ....logging import log
-from .... import utils
-from ....config import CaseSetup
-from ..common import RawObservationRecord
+from ...logging import log
+from ... import utils
+from ...config import CaseSetup
 from tudatpy.dynamics import environment as tenv
 from tudatpy.astro import time_representation as ttime
 from tudatpy.data_input import tracking_data as tdt
@@ -75,28 +74,21 @@ def get_frequency_bands_from_ifms_observable_type(
     return frequency_bands
 
 
-class ClosedLoopDopplerObservationRecord(RawObservationRecord):
-
-    @classmethod
-    def from_observation_history(
-        cls, observation_history: dict[ttime.Time, float]
-    ) -> "ClosedLoopDopplerObservationRecord":
-
-        epochs = np.array(list(observation_history.keys()))
-        observations = np.array(list(observation_history.values()))
-
-        return ClosedLoopDopplerObservationRecord(epochs, observations)
-
-
-def load_closed_loop_doppler_observations_from_config(
+def load_dphase_observations_from_config(
     config: "CaseSetup",
-) -> "dict[str, ClosedLoopDopplerObservationRecord]":
+) -> tuple[
+    dict[str, list[tdt.TrackingData]],
+    dict[str, list[tdt.TrackingSupplementaryData]],
+]:
 
     # Display information
     log.info("Loading closed-loop Doppler observations")
 
     # Initialize container of observations per station
-    observations_per_station: dict[str, dict[ttime.Time, float]] = {}
+    tracking_data_collection: dict[str, list[tdt.TrackingData]] = {}
+    supplementary_data_collection: dict[
+        str, list[tdt.TrackingSupplementaryData]
+    ] = {}
 
     # Initialize time scale converter
     time_converter = ttime.default_time_scale_converter()
@@ -113,7 +105,7 @@ def load_closed_loop_doppler_observations_from_config(
 
         # Extract metadata from file name
         ifms_metadata = get_raw_metadata_from_ifms_file_name(ifms)
-        station_name = get_station_name_from_ifms_id(
+        ifms_station = get_station_name_from_ifms_id(
             int(ifms_metadata["station_id"])
         )
         spacecraft_name = get_spacecraft_name_from_ifms_id(
@@ -133,7 +125,7 @@ def load_closed_loop_doppler_observations_from_config(
         ifms_contents = tdt.ifms.read_ifms_data(
             ifms_file_names=[str(ifms)],
             spacecraft_name=spacecraft_name,
-            ground_station_names=[station_name],
+            ground_station_names=[ifms_station],
             earth_name="Earth",
             apply_tropospheric_correction=False,  # Could toggle based on configuration
             remove_invalid_lines=True,  # Could toggle based on configuration
@@ -146,13 +138,14 @@ def load_closed_loop_doppler_observations_from_config(
 
         # Get Earth-fixed position of ground station
         position_source = config.environment.stations[
-            station_name
+            ifms_station
         ].coordinates.available_position
         station_rvec_itrf = utils.get_ground_station_reference_state_itrf(
-            station=station_name, source=position_source
+            station=ifms_station, source=position_source
         )[:3]
 
         # If epochs are in UTC, transform to TDB
+        ifms_time_scale = ifms_tracking.time_scale
         match ifms_tracking.time_scale:
             case "UTC":
                 ifms_epochs_tdb = [
@@ -165,21 +158,31 @@ def load_closed_loop_doppler_observations_from_config(
                     # epoch
                     for epoch in ifms_tracking.epochs
                 ]
+                ifms_time_scale = "TDB"
             case _:
                 raise ValueError(
                     f"Unexpected time scale when loading observations from IFMS: {ifms.name}"
                 )
 
-        # Pack epochs and observations into dictionary
-        # Compatibility with previous implementation
-        ifms_observables = [value[0] for value in ifms_tracking.observations]
-        observations = dict(zip(ifms_epochs_tdb, ifms_observables))
+        # Create updated TrackingData object
+        updated_ifms_tracking = tdt.TrackingData(
+            ifms_tracking.observable_type,
+            ifms_tracking.link_ends,
+            ifms_tracking.observations,
+            ifms_epochs_tdb,
+            ifms_tracking.reference_link_end,
+            ifms_time_scale,
+            ifms_tracking.weighing_scheme,
+        )
 
-        # Identify station and update container
-        if station_name not in observations_per_station:
-            observations_per_station[station_name] = observations
-        else:
-            observations_per_station[station_name].update(observations)
+        # Add station to containers if not present
+        if ifms_station not in tracking_data_collection:
+            tracking_data_collection[ifms_station] = []
+            supplementary_data_collection[ifms_station] = []
+
+        # Add tracking information to containers
+        tracking_data_collection[ifms_station].append(updated_ifms_tracking)
+        supplementary_data_collection[ifms_station].append(ifms_supplementary)
 
     # Loop over ODF files
     for odf_data in config.estimation.observations.closed_loop.sources.odf:
@@ -197,18 +200,19 @@ def load_closed_loop_doppler_observations_from_config(
         odf_supplementary = odf_contents[1][0]
 
         # Get Earth-fixed position of ground station
-        station_name = odf_data.station
+        odf_station = odf_data.station
         position_source = config.environment.stations[
-            station_name
+            odf_station
         ].coordinates.available_position
         station_rvec_itrf = utils.get_ground_station_reference_state_itrf(
-            station=station_name, source=position_source
+            station=odf_station, source=position_source
         )[:3]
 
         # Get TDB time tags
+        odf_time_scale = odf_tracking.time_scale
         match odf_tracking.time_scale:
             case "UTC":
-                epochs_tdb = [
+                odf_epochs = [
                     time_converter.convert_time_object(
                         ttime.TimeScales.utc_scale,
                         ttime.TimeScales.tdb_scale,
@@ -217,15 +221,11 @@ def load_closed_loop_doppler_observations_from_config(
                     )
                     for epoch in odf_tracking.epochs
                 ]
+                odf_time_scale = "TDB"
             case _:
                 raise ValueError(
                     f"Unexpected time scale when loading observations from ODF: {odf_tracking.time_scale}"
                 )
-
-        # Load dphase values
-        dphase_values = np.array(
-            [value[0] for value in odf_tracking.observations]
-        )
 
         # Load reference frequency
         reference_frequency = np.longdouble(
@@ -247,26 +247,39 @@ def load_closed_loop_doppler_observations_from_config(
 
         # Compute value of Doppler observable
         log.warning("Assuming ODF is in ESTRACK format")
-        observables = turnaround_ratio * reference_frequency - dphase_values
+        observables = [
+            turnaround_ratio * reference_frequency - value
+            for value in odf_tracking.observations
+        ]
 
-        # Pack observations and epochs
-        observations = dict(zip(epochs_tdb, observables))
-
-        # Do not update container if no observations were loaded
-        if len(observations) == 0:
-            log.debug(f"No data from {station_name} in {odf_data.path.name}")
+        # Discard file if it does not contain observations
+        if len(observables) == 0:
+            log.debug(
+                f"No data from {odf_data.station} in {odf_data.path.name}"
+            )
             continue
 
-        # Update container
-        if station_name not in observations_per_station:
-            observations_per_station[station_name] = observations
-        else:
-            observations_per_station[station_name].update(observations)
-
-    # Pack observations into data structures and return
-    return {
-        station: ClosedLoopDopplerObservationRecord.from_observation_history(
-            history
+        # Create new TrackingData object with actual observables
+        updated_odf_tracking = tdt.TrackingData(
+            odf_tracking.observable_type,
+            odf_tracking.link_ends,
+            observables,
+            odf_epochs,
+            odf_tracking.reference_link_end,
+            odf_time_scale,
+            odf_tracking.weighing_scheme,
         )
-        for station, history in observations_per_station.items()
-    }
+
+        # Add station to containers if not present
+        if odf_data.station not in tracking_data_collection:
+            tracking_data_collection[odf_data.station] = []
+            supplementary_data_collection[odf_data.station] = []
+
+        # Add tracking information to containers
+        tracking_data_collection[odf_data.station].append(updated_odf_tracking)
+        supplementary_data_collection[odf_data.station].append(
+            odf_supplementary
+        )
+
+    # Return tracking and supplementary data
+    return tracking_data_collection, supplementary_data_collection

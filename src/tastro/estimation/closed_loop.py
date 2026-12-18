@@ -13,7 +13,7 @@ from tudatpy.estimation.observations_setup import ancillary_settings as tancs
 from tudatpy.dynamics.environment import SystemOfBodies
 from .common import ObservationModelSettingsGenerator
 from ..logging import log
-from ..io.observations import load_closed_loop_doppler_observations_from_config
+from ..io.observations import load_dphase_observations_from_config
 import numpy as np
 
 
@@ -90,8 +90,8 @@ class ClosedLoopSettingsGenerator(
         # link_definitions = self.link_definitions()
 
         # Load raw observation data per station
-        data_per_station = load_closed_loop_doppler_observations_from_config(
-            self.config
+        tracking_data_per_station, supplementary_data_per_station = (
+            load_dphase_observations_from_config(self.config)
         )
 
         # Define settings for observation filters
@@ -100,34 +100,43 @@ class ClosedLoopSettingsGenerator(
         # Define observation collection
         log.debug("Processing raw observations")
         observation_collection_contents: list[tobs.SingleObservationSet] = []
-        for station, station_data in data_per_station.items():
-
-            # # Assign frequency interpolator to the ground station object
-            # bodies.get("Earth").get_ground_station(
-            #     station
-            # ).set_transmitting_frequency_calculator(
-            #     station_data.uplink_interpolator
-            # )
+        for station in tracking_data_per_station:
 
             # Get link definition for current station
             current_link_ends = link_ends_collection[station]
-            # link_definition = link_definitions[station]
 
-            # # Link definition for current station
-            # link_definition = doppler_link_definition_from_config(
-            #     closed_loop_setup.link_definitions[station]
+            # Create single observation sets
+            single_observation_sets: list[tobs.SingleObservationSet] = []
+            nobs_raw = 0
+            for tracking, supplementary in zip(
+                tracking_data_per_station[station],
+                supplementary_data_per_station[station],
+            ):
+                # Create single observation set
+                single_observation_sets.append(
+                    tobs.create_single_observation_set(
+                        observable_type=self.observable_type,
+                        link_ends=current_link_ends,
+                        observations=tracking.observations,
+                        observation_times=tracking.epochs,
+                        reference_link_end=tlinks.LinkEndType.receiver,
+                        ancillary_settings=ancillary_settings,
+                    )
+                )
+
+                # Update total number of raw observations
+                nobs_raw += len(tracking.epochs)
+
+            # # Create observation set
+            # values = [np.array([x]) for x in station_data.observations]
+            # observation_set = tobs.create_single_observation_set(
+            #     observable_type=self.observable_type,
+            #     link_ends=current_link_ends,
+            #     observations=values,
+            #     observation_times=station_data.epochs.tolist(),
+            #     reference_link_end=tlinks.LinkEndType.receiver,
+            #     ancillary_settings=ancillary_settings,
             # )
-
-            # Create observation set
-            values = [np.array([x]) for x in station_data.observations]
-            observation_set = tobs.create_single_observation_set(
-                observable_type=self.observable_type,
-                link_ends=current_link_ends,
-                observations=values,
-                observation_times=station_data.epochs.tolist(),
-                reference_link_end=tlinks.LinkEndType.receiver,
-                ancillary_settings=ancillary_settings,
-            )
             # observation_set = tobs.create_single_observation_set(
             #     observable_type=self.observable_type,
             #     link_definition=link_definition,
@@ -142,7 +151,7 @@ class ClosedLoopSettingsGenerator(
             #     splitter_value=10,
             #     min_number_observations=1,
             # )
-            __collection = tobs.ObservationCollection([observation_set])
+            __collection = tobs.ObservationCollection(single_observation_sets)
             # __collection.split_observation_sets(splitter_time)
 
             # Apply absolute value filters
@@ -163,7 +172,6 @@ class ClosedLoopSettingsGenerator(
             # observation_set.set_constant_weight(1.0 / ((4e-3 * 4e-3)))
 
             # Display debug information for station
-            nobs_raw = len(station_data.observations)
             nobs_filtered = len(__collection.concatenated_observations)
             nobs_delta = nobs_raw - nobs_filtered
             log.debug(
