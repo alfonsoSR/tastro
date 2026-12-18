@@ -77,18 +77,20 @@ def get_frequency_bands_from_ifms_observable_type(
 def load_dphase_observations_from_config(
     config: "CaseSetup",
 ) -> tuple[
-    dict[str, list[tdt.TrackingData]],
-    dict[str, list[tdt.TrackingSupplementaryData]],
+    list[tdt.TrackingData],
+    list[tdt.TrackingSupplementaryData],
 ]:
 
     # Display information
     log.info("Loading closed-loop Doppler observations")
 
     # Initialize container of observations per station
-    tracking_data_collection: dict[str, list[tdt.TrackingData]] = {}
-    supplementary_data_collection: dict[
-        str, list[tdt.TrackingSupplementaryData]
-    ] = {}
+    tracking_data_collection: list[tdt.TrackingData] = []
+    supplementary_data_collection: list[tdt.TrackingSupplementaryData] = []
+    # tracking_data_collection: dict[str, list[tdt.TrackingData]] = {}
+    # supplementary_data_collection: dict[
+    #     str, list[tdt.TrackingSupplementaryData]
+    # ] = {}
 
     # Initialize time scale converter
     time_converter = ttime.default_time_scale_converter()
@@ -175,14 +177,14 @@ def load_dphase_observations_from_config(
             ifms_tracking.weighing_scheme,
         )
 
-        # Add station to containers if not present
-        if ifms_station not in tracking_data_collection:
-            tracking_data_collection[ifms_station] = []
-            supplementary_data_collection[ifms_station] = []
+        # # Add station to containers if not present
+        # if ifms_station not in tracking_data_collection:
+        #     tracking_data_collection[ifms_station] = []
+        #     supplementary_data_collection[ifms_station] = []
 
         # Add tracking information to containers
-        tracking_data_collection[ifms_station].append(updated_ifms_tracking)
-        supplementary_data_collection[ifms_station].append(ifms_supplementary)
+        tracking_data_collection.append(updated_ifms_tracking)
+        supplementary_data_collection.append(ifms_supplementary)
 
     # Loop over ODF files
     for odf_data in config.estimation.observations.closed_loop.sources.odf:
@@ -270,16 +272,14 @@ def load_dphase_observations_from_config(
             odf_tracking.weighing_scheme,
         )
 
-        # Add station to containers if not present
-        if odf_data.station not in tracking_data_collection:
-            tracking_data_collection[odf_data.station] = []
-            supplementary_data_collection[odf_data.station] = []
+        # # Add station to containers if not present
+        # if odf_data.station not in tracking_data_collection:
+        #     tracking_data_collection[odf_data.station] = []
+        #     supplementary_data_collection[odf_data.station] = []
 
         # Add tracking information to containers
-        tracking_data_collection[odf_data.station].append(updated_odf_tracking)
-        supplementary_data_collection[odf_data.station].append(
-            odf_supplementary
-        )
+        tracking_data_collection.append(updated_odf_tracking)
+        supplementary_data_collection.append(odf_supplementary)
 
     # Return tracking and supplementary data
     return tracking_data_collection, supplementary_data_collection
